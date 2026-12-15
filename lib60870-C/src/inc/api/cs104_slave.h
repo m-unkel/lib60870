@@ -393,6 +393,26 @@ void
 CS104_Slave_enqueueASDU(CS104_Slave self, CS101_ASDU asdu);
 
 /**
+ * \brief Write a message unchanged to the socket of a client connection
+ *
+ * The bytes are sent as they are (through TLS if the connection uses it). Nothing is checked and
+ * nothing is counted: the sequence numbers of the connection do not change and the message is not
+ * stored for retransmission. Server-side counterpart of CS104_Connection_sendMessage.
+ *
+ * NOTE: intended for test cases and conformance/security testing only! A message that the peer
+ * counts (I format) leaves both sides with different sequence numbers.
+ *
+ * \param self the slave instance
+ * \param connection the client connection (as received as a parameter of a callback function)
+ * \param message the bytes to send
+ * \param messageSize number of bytes to send
+ *
+ * \return number of bytes written, or -1 if the connection is not open or does not belong to this slave
+ */
+int
+CS104_Slave_sendMessage(CS104_Slave self, IMasterConnection connection, uint8_t* message, int messageSize);
+
+/**
  * \brief Add a new redundancy group to the server.
  *
  * A redundancy group is a group of clients that share the same event queue. This function can

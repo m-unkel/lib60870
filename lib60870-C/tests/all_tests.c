@@ -9315,6 +9315,92 @@ test_CS104SlaveUnconfirmedStoppedMode()
     CS104_Slave_destroy(slave);
 }
 
+struct stest_CS104Slave_sendMessage
+{
+    IMasterConnection connection;
+    int testFrActReceived;
+    int testFrConSent;
+};
+
+static void
+test_CS104Slave_sendMessage_connectionEventHandler(void* parameter, IMasterConnection connection,
+                                                   CS104_PeerConnectionEvent event)
+{
+    struct stest_CS104Slave_sendMessage* info = (struct stest_CS104Slave_sendMessage*)parameter;
+
+    if (event == CS104_CON_EVENT_CONNECTION_OPENED)
+        info->connection = connection;
+}
+
+static void
+test_CS104Slave_sendMessage_clientRawHandler(void* parameter, uint8_t* msg, int msgSize, bool sent)
+{
+    struct stest_CS104Slave_sendMessage* info = (struct stest_CS104Slave_sendMessage*)parameter;
+
+    if (msgSize == 6)
+    {
+        if ((sent == false) && (msg[2] == 0x43))
+            info->testFrActReceived++;
+
+        if (sent && (msg[2] == 0x83))
+            info->testFrConSent++;
+    }
+}
+
+void
+test_CS104Slave_sendMessage()
+{
+    uint8_t testFrAct[] = {0x68, 0x04, 0x43, 0x00, 0x00, 0x00};
+
+    struct stest_CS104Slave_sendMessage info;
+    info.connection = NULL;
+    info.testFrActReceived = 0;
+    info.testFrConSent = 0;
+
+    CS104_Slave slave = CS104_Slave_create(100, 100);
+    CS104_Slave other = CS104_Slave_create(100, 100);
+
+    CS104_Slave_setLocalPort(slave, 20015);
+    CS104_Slave_setConnectionEventHandler(slave, test_CS104Slave_sendMessage_connectionEventHandler, &info);
+
+    CS104_Slave_start(slave);
+
+    CS104_Connection con = CS104_Connection_create("127.0.0.1", 20015);
+    CS104_Connection_setRawMessageHandler(con, test_CS104Slave_sendMessage_clientRawHandler, &info);
+
+    TEST_ASSERT_TRUE(CS104_Connection_connect(con));
+
+    Thread_sleep(500);
+
+    TEST_ASSERT_NOT_NULL(info.connection);
+
+    /* refused: no connection, no message, connection of another slave */
+    TEST_ASSERT_EQUAL_INT(-1, CS104_Slave_sendMessage(slave, NULL, testFrAct, sizeof(testFrAct)));
+    TEST_ASSERT_EQUAL_INT(-1, CS104_Slave_sendMessage(slave, info.connection, NULL, 6));
+    TEST_ASSERT_EQUAL_INT(-1, CS104_Slave_sendMessage(slave, info.connection, testFrAct, 0));
+    TEST_ASSERT_EQUAL_INT(-1, CS104_Slave_sendMessage(other, info.connection, testFrAct, sizeof(testFrAct)));
+
+    /* the message arrives unchanged and the client answers it */
+    TEST_ASSERT_EQUAL_INT(6, CS104_Slave_sendMessage(slave, info.connection, testFrAct, sizeof(testFrAct)));
+
+    Thread_sleep(500);
+
+    TEST_ASSERT_EQUAL_INT(1, info.testFrActReceived);
+    TEST_ASSERT_EQUAL_INT(1, info.testFrConSent);
+
+    CS104_Connection_close(con);
+
+    Thread_sleep(1000);
+
+    /* refused after the connection was closed */
+    TEST_ASSERT_EQUAL_INT(-1, CS104_Slave_sendMessage(slave, info.connection, testFrAct, sizeof(testFrAct)));
+
+    CS104_Connection_destroy(con);
+
+    CS104_Slave_destroy(other);
+    CS104_Slave_destroy(slave);
+}
+
 #define SCALED_VALUE_MAX 32767
 #define SCALED_VALUE_MIN -32768
 #define NORMALIZED_VALUE_MAX (32767.f / 32768.f)
@@ -10587,6 +10673,7 @@ main(int argc, char** argv)
     RUN_TEST(test_CS104_Connection_isRunning);
 
     RUN_TEST(test_CS104Slave_StartDtActClosesStartedConnection);
+    RUN_TEST(test_CS104Slave_sendMessage);
 
     return UNITY_END();
 }

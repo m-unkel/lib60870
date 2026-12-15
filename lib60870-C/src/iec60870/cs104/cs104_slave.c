@@ -3211,6 +3211,11 @@ MasterConnection_deinit(MasterConnection self)
 {
     if (self)
     {
+        /* stateLock: CS104_Slave_sendMessage writes to the socket from another thread */
+#if (CONFIG_USE_SEMAPHORES == 1)
+        Semaphore_wait(self->stateLock);
+#endif
+
 #if (CONFIG_CS104_SUPPORT_TLS == 1)
         if (self->tlsSocket != NULL)
             TLSSocket_close(self->tlsSocket);
@@ -3223,6 +3228,10 @@ MasterConnection_deinit(MasterConnection self)
         }
 
         self->state = M_CON_STATE_STOPPED;
+
+#if (CONFIG_USE_SEMAPHORES == 1)
+        Semaphore_post(self->stateLock);
+#endif
     }
 }
 
@@ -4972,6 +4981,34 @@ exit_function:
 }
 
 #endif /* (CONFIG_USE_THREADS == 1) */
+
+int
+CS104_Slave_sendMessage(CS104_Slave self, IMasterConnection connection, uint8_t* message, int messageSize)
+{
+    if ((self == NULL) || (connection == NULL) || (message == NULL) || (messageSize < 1))
+        return -1;
+
+    MasterConnection con = (MasterConnection)connection->object;
+
+    if ((con == NULL) || (con->slave != self))
+        return -1;
+
+    int result = -1;
+
+#if (CONFIG_USE_SEMAPHORES == 1)
+    Semaphore_wait(con->stateLock);
+#endif
+
+    /* the socket is destroyed under the same lock (MasterConnection_deinit) */
+    if (con->isRunning && (con->socket != NULL))
+        result = writeToSocket(con, message, messageSize);
+
+#if (CONFIG_USE_SEMAPHORES == 1)
+    Semaphore_post(con->stateLock);
+#endif
+
+    return result;
+}
 
 void
 CS104_Slave_enqueueASDU(CS104_Slave self, CS101_ASDU asdu)
